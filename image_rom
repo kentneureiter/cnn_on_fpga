@@ -1,0 +1,24 @@
+// image_rom.v
+// Holds the 10 demo images (784 pixels each, 8-bit grayscale, 0 = black, 255 = white).
+// Image i occupies addresses i*784 .. i*784 + 783, stored row by row (addr = i*784 + row*28 + col).
+// Synchronous read: data appears ONE clock cycle after addr is applied.
+
+module image_rom #(
+    parameter DEPTH     = 7840,               // 10 images x 784 pixels
+    parameter AW        = 13,                 // address width: 2^13 = 8192 >= 7840
+    parameter INIT_FILE = "test_images.mem"
+)(
+    input  wire          clk,
+    input  wire [AW-1:0] addr,
+    output reg  [7:0]    data
+);
+
+    (* rom_style = "block" *) reg [7:0] mem [0:DEPTH-1];
+
+    initial $readmemh(INIT_FILE, mem);
+
+    // Clocked read -> Vivado maps this to block RAM
+    always @(posedge clk)
+        data <= mem[addr];
+
+endmodule
