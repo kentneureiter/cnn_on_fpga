@@ -1,0 +1,18 @@
+RELU_SHIFT S = 9
+conv weight scale = 1.303433e-02
+fc weight scale = 6.277125e-03
+integer model test accuracy = 97.58%
+
+demo image (switch value) | MNIST index | true label | predicted
+                        0 |           3 |          0 |         0
+                        1 |           2 |          1 |         1
+                        2 |           1 |          2 |         2
+                        3 |          18 |          3 |         8
+                        4 |           4 |          4 |         4
+                        5 |           8 |          5 |         6
+                        6 |          11 |          6 |         6
+                        7 |           0 |          7 |         7
+                        8 |          61 |          8 |         8
+                        9 |           7 |          9 |         9
+
+golden files are for demo image 0; its FC scores: [47161, -70530, -14943, -25188, -31835, -13349, -12104, -25275, -36889, -21541]
