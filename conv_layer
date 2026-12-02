@@ -1,0 +1,158 @@
+// conv_layer.v
+// 3x3 convolution, 8 filters, no padding: 28x28 image -> 8 feature maps of 26x26.
+// Each output = ReLU( bias[f] + sum over 3x3 window of pixel * weight ), then >> S and clamp to 0..255.
+//
+// One multiply-accumulate (MAC) per two clock cycles:
+//   READ state sends the pixel/weight addresses, the memories answer one cycle later,
+//   MAC state uses the answers. 9 pairs per output.
+//   Cycles per output = 1 (INIT) + 9*2 (READ/MAC) + 1 (WRITE) = 20.  Total = 5408 * 20 = 108,160.
+//
+// Memory layouts (must match golden_export.py):
+//   image pixel  : pix_addr  = (r+kr)*28 + (c+kc)        0..783   (top level adds img_sel*784)
+//   conv weights : w_addr    = f*9 + kr*3 + kc           0..71
+//   feature map  : fmap_addr = f*676 + r*26 + c          0..5407
+
+module conv_layer #(
+    parameter S          = 9,                     // ReLU shift from params.txt
+    parameter W_FILE     = "conv1_weights.mem",
+    parameter B_FILE     = "conv1_bias.mem"
+)(
+    input  wire        clk,
+    input  wire        rst,
+    input  wire        start,        // pulse high for one cycle to begin
+    output wire        done,         // stays high once all 5,408 outputs are written
+
+    // image memory interface
+    output wire [9:0]  pix_addr,
+    input  wire [7:0]  pix_data,     // arrives one cycle after pix_addr
+
+    // feature map memory interface
+    output wire        fmap_we,
+    output wire [12:0] fmap_addr,
+    output wire [7:0]  fmap_data
+);
+
+    // ---------------- weights and biases ----------------
+    reg signed [7:0]  w_rom [0:71];
+    reg signed [31:0] b_rom [0:7];
+    initial begin
+        $readmemh(W_FILE, w_rom);
+        $readmemh(B_FILE, b_rom);
+    end
+
+    // ---------------- state machine ----------------
+    localparam IDLE  = 3'd0,
+               INIT  = 3'd1,
+               READ  = 3'd2,
+               MAC   = 3'd3,
+               WRITE = 3'd4,
+               DONE  = 3'd5;
+
+    reg [2:0] state;
+
+    // loop counters (the nested for-loops become these registers)
+    reg [2:0] f;      // filter        0..7
+    reg [4:0] r;      // output row    0..25
+    reg [4:0] c;      // output column 0..25
+    reg [1:0] kr;     // kernel row    0..2
+    reg [1:0] kc;     // kernel column 0..2
+
+    reg signed [31:0] acc;    // accumulator
+
+    // ---------------- address calculation (combinational) ----------------
+    wire [6:0] w_addr = f * 7'd9 + kr * 7'd3 + kc;
+    assign pix_addr   = (r + kr) * 10'd28 + (c + kc);
+    assign fmap_addr  = f * 13'd676 + r * 13'd26 + c;
+
+    // weight ROM read is clocked, like the image ROM, so both answers arrive in the same cycle
+    reg signed [7:0] w_data;
+    always @(posedge clk)
+        w_data <= w_rom[w_addr];
+
+    // ---------------- multiply ----------------
+    // pixel is unsigned 0..255; put a 0 in front so it is a positive signed number
+    wire signed [8:0]  pix_s = {1'b0, pix_data};
+    wire signed [16:0] prod  = pix_s * w_data;
+
+    // ---------------- ReLU + shift + clamp ----------------
+    wire signed [31:0] shifted = acc >>> S;
+    wire [7:0] act = acc[31]               ? 8'd0   :     // negative -> 0 (ReLU)
+                     (shifted > 32'sd255)  ? 8'd255 :     // too big for 8 bits -> clamp
+                                             shifted[7:0];
+
+    assign fmap_we   = (state == WRITE);
+    assign fmap_data = act;
+    assign done      = (state == DONE);
+
+    // ---------------- sequencing ----------------
+    always @(posedge clk) begin
+        if (rst) begin
+            state <= IDLE;
+            f <= 0; r <= 0; c <= 0; kr <= 0; kc <= 0;
+            acc <= 0;
+        end else begin
+            case (state)
+                IDLE, DONE: begin
+                    if (start) begin
+                        f <= 0; r <= 0; c <= 0; kr <= 0; kc <= 0;
+                        state <= INIT;
+                    end
+                end
+
+                INIT: begin
+                    acc   <= b_rom[f];          // start from the filter's bias
+                    kr    <= 0;
+                    kc    <= 0;
+                    state <= READ;
+                end
+
+                READ: begin
+                    // addresses are on the wires now; memories answer next cycle
+                    state <= MAC;
+                end
+
+                MAC: begin
+                    acc <= acc + prod;
+                    if (kr == 2 && kc == 2) begin
+                        state <= WRITE;           // all 9 products added
+                    end else begin
+                        if (kc == 2) begin
+                            kc <= 0;
+                            kr <= kr + 1;
+                        end else begin
+                            kc <= kc + 1;
+                        end
+                        state <= READ;
+                    end
+                end
+
+                WRITE: begin
+                    // fmap_we is high this cycle, so the RAM stores act at fmap_addr
+                    kr <= 0;
+                    kc <= 0;
+                    if (c == 25) begin
+                        c <= 0;
+                        if (r == 25) begin
+                            r <= 0;
+                            if (f == 7) begin
+                                state <= DONE;    // all 8 filters finished
+                            end else begin
+                                f     <= f + 1;
+                                state <= INIT;
+                            end
+                        end else begin
+                            r     <= r + 1;
+                            state <= INIT;
+                        end
+                    end else begin
+                        c     <= c + 1;
+                        state <= INIT;
+                    end
+                end
+
+                default: state <= IDLE;
+            endcase
+        end
+    end
+
+endmodule
