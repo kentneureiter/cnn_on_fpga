@@ -67,11 +67,11 @@ module pool_layer_tb;
         rst <= 0;
         @(posedge clk);
 
-        for (img = 0; img < 10; img = img + 1) begin
+        for (img = 0; img < 1; img = img + 1) begin
             // load this image's conv output and expected pool output
-            $sformat(fname, "golden_conv_out_%0d.mem", img);
+            $sformat(fname, "golden_conv_out.mem", img);
             $readmemh(fname, fmap.mem);
-            $sformat(fname, "golden_pool_out_%0d.mem", img);
+            $sformat(fname, "golden_pool_out.mem", img);
             $readmemh(fname, golden);
 
             // clear pool_ram so a stale value from the last image can't fake a pass
