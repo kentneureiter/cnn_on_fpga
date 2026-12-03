@@ -69,9 +69,9 @@ module pool_layer_tb;
 
         for (img = 0; img < 1; img = img + 1) begin
             // load this image's conv output and expected pool output
-            $sformat(fname, "golden_conv_out.mem", img);
+            $sformat(fname, "golden_conv_out.mem");
             $readmemh(fname, fmap.mem);
-            $sformat(fname, "golden_pool_out.mem", img);
+            $sformat(fname, "golden_pool_out.mem";
             $readmemh(fname, golden);
 
             // clear pool_ram so a stale value from the last image can't fake a pass
@@ -116,7 +116,7 @@ module pool_layer_tb;
         end
 
         if (total_errors == 0)
-            $display("PASS: pool layer matches the golden model on all 10 images");
+            $display("PASS: pool layer matches the golden model on image 0");
         else
             $display("FAIL: %0d total mismatches", total_errors);
 
