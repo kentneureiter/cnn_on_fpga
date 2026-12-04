@@ -12,6 +12,11 @@
 //   25 MHz / (800 * 525) = 59.5 frames per second. Both sync pulses are active low.
 //
 // This module has its OWN copy of the image ROM, so it never interferes with the CNN's reads.
+//
+// Drawing mode (show_canvas = 1)                                                              [NEW]
+//   - draws the mouse canvas instead of the demo image (read through canvas_raddr / canvas_rdata)
+//   - a faint guide box marks the middle 20x20 cells, where MNIST digits sit: draw inside it
+//   - a red crosshair shows the mouse cursor
 
 module vga_display #(
     parameter INIT_FILE = "test_images.mem"
@@ -20,6 +25,11 @@ module vga_display #(
     input  wire       rst,
     input  wire [3:0] img_sel,      // which demo image to show
     input  wire       img_valid,    // 0 when the switches are set to 10..15 (draw an empty canvas)
+    input  wire       show_canvas,  // 1 = drawing mode                                            [NEW]
+    output wire [9:0] canvas_raddr, // canvas cell for this screen position                        [NEW]
+    input  wire [7:0] canvas_rdata, //                                                             [NEW]
+    input  wire [9:0] cursor_x,     // mouse cursor, screen pixels                                 [NEW]
+    input  wire [8:0] cursor_y,     //                                                             [NEW]
     output reg  [3:0] vga_r,
     output reg  [3:0] vga_g,
     output reg  [3:0] vga_b,
@@ -82,6 +92,24 @@ module vga_display #(
         .data (pixel)               // ready one 100 MHz cycle later, well before the next pixel
     );
 
+    // ---------------- drawing mode extras ----------------                                    [NEW]
+    assign canvas_raddr = row * 10'd28 + col;              // same cell lookup as the ROM
+
+    wire [7:0] shade = show_canvas ? canvas_rdata : pixel;
+
+    // guide box around cells 4..23 (the middle 20x20), drawn only on dark cells
+    localparam G0 = 4 * 16, G1 = 24 * 16;                  // 64 and 384 pixels into the canvas
+    wire on_guide = show_canvas && in_canvas && (shade[7:4] == 4'd0) &&
+                    ((((hx == G0) || (hx == G1 - 1)) && (vy >= G0) && (vy < G1)) ||
+                     (((vy == G0) || (vy == G1 - 1)) && (hx >= G0) && (hx < G1)));
+
+    // red crosshair: 3 pixels thick, 15 pixels across, centered on the cursor
+    wire signed [11:0] ddx = $signed({2'b00, h}) - $signed({2'b00, cursor_x});
+    wire signed [11:0] ddy = $signed({2'b00, v}) - $signed({3'b000, cursor_y});
+    wire on_cursor = show_canvas &&
+                     (((ddx >= -1) && (ddx <= 1) && (ddy >= -7) && (ddy <= 7)) ||
+                      ((ddy >= -1) && (ddy <= 1) && (ddx >= -7) && (ddx <= 7)));
+
     // ---------------- outputs (registered once per pixel) ----------------
     // The counters change on a pix_en edge; the ROM answers one cycle later; the next pix_en
     // (4 cycles later) registers the color together with the sync signals for that same (h, v).
@@ -96,9 +124,13 @@ module vga_display #(
 
             if (!visible) begin
                 {vga_r, vga_g, vga_b} <= 12'h000;                   // must be black outside the visible area
+            end else if (on_cursor) begin
+                {vga_r, vga_g, vga_b} <= 12'hF00;                   // red cursor on top              [NEW]
+            end else if (on_guide) begin
+                {vga_r, vga_g, vga_b} <= 12'h333;                   // faint guide box                [NEW]
             end else if (in_canvas) begin
-                if (img_valid)
-                    {vga_r, vga_g, vga_b} <= {3{pixel[7:4]}};       // gray: same level on R, G, B
+                if (img_valid || show_canvas)
+                    {vga_r, vga_g, vga_b} <= {3{shade[7:4]}};       // gray: same level on R, G, B
                 else
                     {vga_r, vga_g, vga_b} <= 12'h000;
             end else if (in_border) begin
