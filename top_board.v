@@ -8,6 +8,7 @@
 //   7-seg    : left digit = selected image, right digit = predicted digit ("-" before the first run)
 //   led[0]   : busy (CNN running, ~1.5 ms, so it only flickers)
 //   led[1]   : done (a prediction is showing)
+//   VGA      : monitor shows the selected image enlarged, 640x480 @ 60 Hz          [NEW]
 //
 // Self-contained: includes its own debouncer and 7-segment driver (bottom of this file).
 
@@ -19,7 +20,13 @@ module top_board (
     output wire [6:0] seg,          // active low, seg[0] = a ... seg[6] = g
     output wire       dp,           // active low
     output wire [3:0] an,           // active low, an[0] = rightmost digit
-    output wire [1:0] led
+    output wire [1:0] led,
+    // VGA port                                                                     [NEW]
+    output wire [3:0] vgaRed,
+    output wire [3:0] vgaGreen,
+    output wire [3:0] vgaBlue,
+    output wire       Hsync,
+    output wire       Vsync
 );
 
     // ---------------- reset ----------------
@@ -84,6 +91,20 @@ module top_board (
         .an   (an)
     );
     assign dp = 1'b1;               // decimal points off
+
+    // ---------------- VGA display ----------------                                [NEW]
+    // Shows the image the switches select, so you can see what the CNN is classifying.
+    vga_display u_vga (
+        .clk       (clk),
+        .rst       (rst),
+        .img_sel   (sw_q),
+        .img_valid (sel_valid),
+        .vga_r     (vgaRed),
+        .vga_g     (vgaGreen),
+        .vga_b     (vgaBlue),
+        .hsync     (Hsync),
+        .vsync     (Vsync)
+    );
 
 endmodule
 
