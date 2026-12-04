@@ -10,16 +10,20 @@ module top_board_tb;
     reg clk = 0;
     always #5 clk = ~clk;
 
-    reg  [3:0] sw   = 0;
+    reg  [15:0] sw  = 0;
     reg        btnC = 0;
     reg        btnU = 1;
     wire [6:0] seg;
     wire       dp;
     wire [3:0] an;
-    wire [1:0] led;
+    wire [3:0] led;
+    wire       PS2Clk, PS2Data;
+    pullup (PS2Clk);                           // no mouse attached: lines idle high
+    pullup (PS2Data);
 
     top_board uut (.clk(clk), .sw(sw), .btnC(btnC), .btnU(btnU),
-                   .seg(seg), .dp(dp), .an(an), .led(led));
+                   .seg(seg), .dp(dp), .an(an), .led(led),
+                   .btnL(1'b0), .PS2Clk(PS2Clk), .PS2Data(PS2Data));
     defparam uut.u_db.STABLE_CYCLES = 50;        // shorter debounce for simulation only
 
     // turn a segment pattern back into a character
