@@ -5,6 +5,7 @@
 // A small controller starts each layer when the previous one finishes.
 //
 // Use: set img_sel (0..9), pulse start for one cycle, wait for done, read digit.
+// With use_canvas = 1 the input image comes from the mouse-drawn canvas instead of the demo images.  [NEW]
 // digit holds the last prediction until the next one finishes. busy is high while running.
 // Total about 147,000 cycles (~1.5 ms at 100 MHz) per image.
 
@@ -13,6 +14,9 @@ module cnn_top (
     input  wire       rst,
     input  wire       start,        // one-cycle pulse: classify the selected image
     input  wire [3:0] img_sel,      // which demo image (0..9)
+    input  wire       use_canvas,   // 1 = classify the drawing instead                             [NEW]
+    output wire [9:0] canvas_raddr, // canvas read port (address = row*28 + col)                    [NEW]
+    input  wire [7:0] canvas_rdata, // arrives one cycle after canvas_raddr, like the image ROM     [NEW]
     output wire       busy,
     output wire       done,         // high once a prediction is ready; stays high until the next start
     output reg  [3:0] digit         // predicted digit (held)
@@ -33,6 +37,7 @@ module cnn_top (
 
     reg [2:0] state;
     reg [3:0] img_q;                // img_sel latched at start, so moving a switch mid-run is harmless
+    reg       canvas_q;             // use_canvas latched at start                                  [NEW]
 
     wire conv_start = (state == S_START_CONV);
     wire pool_start = (state == S_START_POOL);
@@ -47,14 +52,16 @@ module cnn_top (
     always @(posedge clk) begin
         if (rst) begin
             state <= S_IDLE;
-            img_q <= 4'd0;
-            digit <= 4'd0;
+            img_q    <= 4'd0;
+            canvas_q <= 1'b0;
+            digit    <= 4'd0;
         end else begin
             case (state)
                 S_IDLE, S_DONE: begin
                     if (start) begin
-                        img_q <= img_sel;
-                        state <= S_START_CONV;
+                        img_q    <= img_sel;
+                        canvas_q <= use_canvas;
+                        state    <= S_START_CONV;
                     end
                 end
                 S_START_CONV: state <= S_WAIT_CONV;
@@ -75,13 +82,18 @@ module cnn_top (
 
     // ---------------- image ROM ----------------
     wire [9:0] pix_addr;
-    wire [7:0] pix_data;
+    wire [7:0] rom_data;
 
     image_rom rom (
         .clk  (clk),
         .addr (img_q * 13'd784 + pix_addr),   // image offset added here (design choice B)
-        .data (pix_data)
+        .data (rom_data)
     );
+
+    // input select: demo image or drawing. Both memories answer one cycle later,     [NEW]
+    // so the conv layer's timing is the same either way.
+    assign canvas_raddr = pix_addr;
+    wire [7:0] pix_data = canvas_q ? canvas_rdata : rom_data;
 
     // ---------------- conv layer -> fmap_ram ----------------
     wire        fmap_we;
